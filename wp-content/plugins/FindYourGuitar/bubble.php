@@ -8,6 +8,15 @@ if (!defined('ABSPATH')) {
 $fyg_frontend_hook = 'wp_footer';
 
 add_action($fyg_frontend_hook, function () {
+    $settings = get_option('fyg_settings', array());
+    $default_theme = is_array($settings) && isset($settings['theme']) && $settings['theme'] === 'dark' ? 'dark' : 'light';
+    $fyg_guitar_styles = fyg_get_guitar_styles();
+    $fyg_guitar_images = get_option('fyg_guitar_images', array());
+    foreach ($fyg_guitar_styles as &$style) {
+        $image_id = isset($fyg_guitar_images[$style['key']]) ? absint($fyg_guitar_images[$style['key']]) : 0;
+        $style['image'] = $image_id ? (wp_get_attachment_image_url($image_id, 'medium') ?: '') : '';
+    }
+    unset($style);
     ?>
     <style>
         #fyg-chat-button {
@@ -42,6 +51,18 @@ add_action($fyg_frontend_hook, function () {
             font: 16px/1.45 sans-serif;
         }
         #fyg-chat-panel[hidden] { display: none; }
+        #fyg-chat-panel.fyg-theme-dark { background: #222; border-color: #555; color: #fff; }
+        #fyg-chat-panel.fyg-theme-dark .fyg-group-choice,
+        #fyg-chat-panel.fyg-theme-dark .fyg-shape-choice,
+        #fyg-chat-panel.fyg-theme-dark .fyg-action { background: #333; border-color: #666; color: #fff; }
+        #fyg-chat-panel.fyg-theme-dark .fyg-shape-choice[aria-pressed="true"],
+        #fyg-chat-panel.fyg-theme-dark .fyg-action-primary { background: #555; }
+        #fyg-chat-panel.fyg-theme-dark .fyg-link { color: #fff; }
+        #fyg-chat-panel.fyg-theme-dark .fyg-picture-placeholder { background: #444; color: #fff; }
+        .fyg-panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .fyg-theme-toggle { border: 1px solid #999; border-radius: 50%; width: 38px; height: 38px; background: transparent; color: inherit; font-size: 21px; cursor: pointer; }
+        #fyg-chat-panel.fyg-theme-dark .fyg-theme-toggle { border-color: #888; color: #fff; }
+        .fyg-model-image { display: block; width: 100%; max-height: 180px; object-fit: contain; margin-bottom: 10px; }
         #fyg-chat-panel h2 { margin: 0 0 8px; font-size: 21px; }
         #fyg-chat-panel p { margin: 0 0 14px; }
         .fyg-group-list, .fyg-shape-list { display: grid; gap: 8px; }
@@ -71,9 +92,13 @@ add_action($fyg_frontend_hook, function () {
         .fyg-count { margin-top: 8px !important; color: #555; font-size: 14px; }
     </style>
 
-    <div id="fyg-chat-panel" hidden>
+    <div id="fyg-chat-panel" class="fyg-theme-<?php echo esc_attr($default_theme); ?>" data-default-theme="<?php echo esc_attr($default_theme); ?>" hidden>
+        <div class="fyg-panel-header">
+            <strong>Find Your Guitar</strong>
+            <button type="button" class="fyg-theme-toggle" id="fyg-theme-toggle" aria-label="Switch to dark mode" title="Switch theme">☾</button>
+        </div>
         <section id="fyg-group-step">
-            <h2>Find Your Guitar</h2>
+            <h2>Choose a guitar group</h2>
             <p>First, choose the kind of guitar you’re interested in.</p>
             <div class="fyg-group-list">
                 <button class="fyg-group-choice" type="button" data-group="electric">Electric</button>
@@ -107,6 +132,23 @@ add_action($fyg_frontend_hook, function () {
         (function () {
             const panel = document.getElementById('fyg-chat-panel');
             const bubbleButton = document.getElementById('fyg-chat-button');
+            const themeButton = document.getElementById('fyg-theme-toggle');
+            let activeTheme = panel.dataset.defaultTheme || 'light';
+            try {
+                const savedTheme = window.localStorage.getItem('fyg-theme-preference');
+                if (savedTheme === 'light' || savedTheme === 'dark') activeTheme = savedTheme;
+            } catch (error) {}
+            function applyTheme(theme) {
+                panel.classList.toggle('fyg-theme-dark', theme === 'dark');
+                themeButton.textContent = theme === 'dark' ? '☀' : '☾';
+                themeButton.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+            }
+            applyTheme(activeTheme);
+            themeButton.addEventListener('click', function () {
+                activeTheme = activeTheme === 'dark' ? 'light' : 'dark';
+                applyTheme(activeTheme);
+                try { window.localStorage.setItem('fyg-theme-preference', activeTheme); } catch (error) {}
+            });
             const groupStep = document.getElementById('fyg-group-step');
             const shapeStep = document.getElementById('fyg-shape-step');
             const resultsStep = document.getElementById('fyg-results-step');
@@ -117,28 +159,8 @@ add_action($fyg_frontend_hook, function () {
             const selectedShapes = new Set();
             let chosenGroup = 'all';
 
-            // Prototype data: each style has a short plus and tradeoff.
-            const guitarStyles = [
-                { name: 'Stratocaster style', group: 'electric', plus: 'Bright, clear and versatile.', tradeoff: 'The tremolo bridge and controls can take time to learn.' },
-                { name: 'Telecaster style', group: 'electric', plus: 'Clear, punchy sound with simple controls.', tradeoff: 'Its bright sound may feel sharp to some players.' },
-                { name: 'Jaguar style', group: 'electric', plus: 'Distinctive offset shape and lots of sound options.', tradeoff: 'The extra switches can feel confusing at first.' },
-                { name: 'Mustang style', group: 'electric', plus: 'Compact body and shorter scale feel.', tradeoff: 'It has a different feel from a standard full-scale guitar.' },
-                { name: 'Les Paul style', group: 'electric', plus: 'Full, warm sound and a familiar single-cut shape.', tradeoff: 'Many models are heavier than other electric guitars.' },
-                { name: 'SG style', group: 'electric', plus: 'Lightweight double-cut shape with easy upper-fret access.', tradeoff: 'The neck can feel unbalanced to some players.' },
-                { name: 'Semi-hollow style', group: 'electric', plus: 'Airy, resonant sound with a wide range of tones.', tradeoff: 'It can feed back more at loud volumes.' },
-                { name: 'Explorer style', group: 'electric', plus: 'Bold angular shape and strong rock sound.', tradeoff: 'The large shape may be awkward while sitting.' },
-                { name: 'Flying V style', group: 'electric', plus: 'Distinctive shape and easy access to high frets.', tradeoff: 'The V shape can be tricky to play sitting down.' },
-                { name: 'Firebird style', group: 'electric', plus: 'Unusual look with a bright, cutting voice.', tradeoff: 'Its long body shape may not suit everyone.' },
-                { name: 'Superstrat style', group: 'electric', plus: 'Modern, fast-playing design that suits many sounds.', tradeoff: 'Some versions have controls or bridges that need extra setup.' },
-                { name: 'Dreadnought acoustic', group: 'acoustic', plus: 'Big, full sound that works well for strumming.', tradeoff: 'The body can feel large for some players.' },
-                { name: 'Concert acoustic', group: 'acoustic', plus: 'Balanced sound in a comfortable body size.', tradeoff: 'It may not sound as loud or bass-heavy as a jumbo.' },
-                { name: 'Parlor acoustic', group: 'acoustic', plus: 'Small body that is easy to carry and hold.', tradeoff: 'The sound is usually less powerful than larger acoustics.' },
-                { name: 'Jumbo acoustic', group: 'acoustic', plus: 'Large, loud sound with strong bass.', tradeoff: 'The body is big to hold.' },
-                { name: 'Classical acoustic', group: 'acoustic', plus: 'Nylon strings feel gentle on the fingers.', tradeoff: 'Nylon strings have a different feel and sound from steel strings.' },
-                { name: 'Dreadnought acoustic-electric', group: 'acoustic-electric', plus: 'Full acoustic sound and can plug into an amplifier.', tradeoff: 'The larger body may feel bulky.' },
-                { name: 'Concert acoustic-electric', group: 'acoustic-electric', plus: 'Comfortable size and can plug into an amplifier.', tradeoff: 'It may have less bass than a larger acoustic-electric.' },
-                { name: 'Parlor acoustic-electric', group: 'acoustic-electric', plus: 'Compact body and can plug into an amplifier.', tradeoff: 'The smaller body usually sounds quieter unplugged.' }
-            ];
+            // These are the built-in guitar styles, with optional pictures from plugin settings.
+            const guitarStyles = <?php echo wp_json_encode($fyg_guitar_styles, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
             function openShapeStep(group) {
                 chosenGroup = group;
@@ -148,26 +170,37 @@ add_action($fyg_frontend_hook, function () {
                 shapeStep.hidden = false;
                 shapeList.replaceChildren();
 
+                const availableShapes = new Map();
                 guitarStyles
-                    .filter(function (style) { return group === 'all' || style.group === group; })
-                    .forEach(function (style) {
-                        const choice = document.createElement('button');
-                        choice.type = 'button';
-                        choice.className = 'fyg-shape-choice';
-                        choice.textContent = style.name;
-                        choice.setAttribute('aria-pressed', 'false');
-                        choice.addEventListener('click', function () {
-                            if (selectedShapes.has(style.name)) {
-                                selectedShapes.delete(style.name);
-                                choice.setAttribute('aria-pressed', 'false');
-                            } else if (selectedShapes.size < 3) {
-                                selectedShapes.add(style.name);
-                                choice.setAttribute('aria-pressed', 'true');
-                            }
-                            updateSelectionCount();
-                        });
-                        shapeList.appendChild(choice);
+                    .filter(function (model) { return group === 'all' || model.group === group; })
+                    .forEach(function (model) {
+                        availableShapes.set(model.shape, model.name);
                     });
+
+                if (availableShapes.size === 0) {
+                    const emptyMessage = document.createElement('p');
+                    emptyMessage.textContent = 'No guitar styles are available in this group yet.';
+                    shapeList.appendChild(emptyMessage);
+                }
+
+                availableShapes.forEach(function (shapeName, shapeSlug) {
+                    const choice = document.createElement('button');
+                    choice.type = 'button';
+                    choice.className = 'fyg-shape-choice';
+                    choice.textContent = shapeName;
+                    choice.setAttribute('aria-pressed', 'false');
+                    choice.addEventListener('click', function () {
+                        if (selectedShapes.has(shapeSlug)) {
+                            selectedShapes.delete(shapeSlug);
+                            choice.setAttribute('aria-pressed', 'false');
+                        } else if (selectedShapes.size < 3) {
+                            selectedShapes.add(shapeSlug);
+                            choice.setAttribute('aria-pressed', 'true');
+                        }
+                        updateSelectionCount();
+                    });
+                    shapeList.appendChild(choice);
+                });
                 updateSelectionCount();
             }
 
@@ -192,27 +225,48 @@ add_action($fyg_frontend_hook, function () {
 
             showMatchesButton.addEventListener('click', function () {
                 resultsList.replaceChildren();
-                guitarStyles.filter(function (style) { return selectedShapes.has(style.name); })
-                    .forEach(function (style) {
-                        const card = document.createElement('article');
-                        card.className = 'fyg-shape-card';
+                const matchingModels = guitarStyles.filter(function (model) {
+                    return (chosenGroup === 'all' || model.group === chosenGroup) &&
+                        selectedShapes.has(model.shape);
+                });
 
+                if (matchingModels.length === 0) {
+                    const emptyMessage = document.createElement('p');
+                    emptyMessage.textContent = 'No published guitar models match those shapes yet.';
+                    resultsList.appendChild(emptyMessage);
+                }
+
+                matchingModels.forEach(function (model) {
+                    const card = document.createElement('article');
+                    card.className = 'fyg-shape-card';
+
+                    if (model.image) {
+                        const picture = document.createElement('img');
+                        picture.className = 'fyg-model-image';
+                        picture.src = model.image;
+                        picture.alt = model.name;
+                        card.appendChild(picture);
+                    } else {
                         const picture = document.createElement('div');
                         picture.className = 'fyg-picture-placeholder';
-                        picture.textContent = 'Picture placeholder';
+                        picture.textContent = 'Upload a picture in Settings → Find Your Guitar';
+                        card.appendChild(picture);
+                    }
 
-                        const title = document.createElement('h3');
-                        title.textContent = style.name;
-                        const plus = document.createElement('p');
-                        plus.textContent = 'Plus: ' + style.plus;
-                        const tradeoff = document.createElement('p');
-                        tradeoff.textContent = 'Tradeoff: ' + style.tradeoff;
+                    const title = document.createElement('h3');
+                    title.textContent = model.name;
+                    card.appendChild(title);
 
-                        card.append(picture, title, plus, tradeoff);
-                        resultsList.appendChild(card);
-                    });
+                    const plus = document.createElement('p');
+                    plus.textContent = 'Plus: ' + (model.plus || '');
+                    const tradeoff = document.createElement('p');
+                    tradeoff.textContent = 'Tradeoff: ' + (model.tradeoff || '');
+                    card.append(plus, tradeoff);
+                    resultsList.appendChild(card);
+                });
                 shapeStep.hidden = true;
                 resultsStep.hidden = false;
+                panel.scrollTop = 0;
             });
 
             document.getElementById('fyg-start-again').addEventListener('click', function () {
