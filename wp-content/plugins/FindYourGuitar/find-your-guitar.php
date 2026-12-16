@@ -9,6 +9,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// Shortcode: [find_your_guitar]
+add_shortcode('find_your_guitar', 'fyg_render_matcher_shortcode');
+function fyg_render_matcher_shortcode($attributes = array()) {
+    $attributes = shortcode_atts(
+        array('text' => 'Find your guitar'),
+        $attributes,
+        'find_your_guitar'
+    );
+
+    return '<button type="button" class="fyg-shortcode-trigger" aria-controls="fyg-chat-panel">' . esc_html($attributes['text']) . '</button>';
+}
+
 // The prototype list stays in the plugin. The admin page only adds pictures to these choices.
 function fyg_get_guitar_styles() {
     return array(

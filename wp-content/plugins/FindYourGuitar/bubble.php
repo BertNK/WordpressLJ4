@@ -33,6 +33,15 @@ add_action($fyg_frontend_hook, function () {
             cursor: pointer;
             z-index: 99999;
         }
+        .fyg-shortcode-trigger {
+            padding: 10px 16px;
+            border: 0;
+            border-radius: 6px;
+            background: #222;
+            color: #fff;
+            font: inherit;
+            cursor: pointer;
+        }
         #fyg-chat-panel {
             position: fixed;
             right: 20px;
@@ -85,6 +94,8 @@ add_action($fyg_frontend_hook, function () {
         .fyg-action { text-align: center; }
         .fyg-action-primary { background: #222; color: #fff; }
         .fyg-action:disabled { opacity: .45; cursor: not-allowed; }
+        .fyg-budget-select { width: 100%; padding: 10px; border: 1px solid #bbb; border-radius: 6px; font: inherit; }
+        #fyg-chat-panel.fyg-theme-dark .fyg-budget-select { background: #333; color: #fff; border-color: #666; }
         .fyg-shape-card { margin-top: 12px; padding: 12px; border: 1px solid #ddd; border-radius: 8px; }
         .fyg-picture-placeholder { display: grid; min-height: 90px; margin-bottom: 10px; place-items: center; background: #eee; color: #555; border-radius: 5px; }
         .fyg-shape-card h3 { margin: 0 0 6px; font-size: 17px; }
@@ -115,13 +126,42 @@ add_action($fyg_frontend_hook, function () {
             <div class="fyg-shape-list" id="fyg-shape-list"></div>
             <div class="fyg-actions">
                 <button class="fyg-action" id="fyg-back-button" type="button">Back</button>
+                <button class="fyg-action fyg-action-primary" id="fyg-to-budget" type="button" disabled>Continue</button>
+            </div>
+        </section>
+
+        <section id="fyg-budget-step" hidden>
+            <h2>What is your maximum budget?</h2>
+            <p>Choose the most you want to spend.</p>
+            <select id="fyg-budget-select" class="fyg-budget-select">
+                <option value="">Choose a budget</option>
+                <option value="125">Max. €125</option>
+                <option value="250">Max. €250</option>
+                <option value="375">Max. €375</option>
+                <option value="500">Max. €500</option>
+                <option value="625">Max. €625</option>
+                <option value="750">Max. €750</option>
+                <option value="875">Max. €875</option>
+                <option value="1000">Max. €1,000</option>
+                <option value="1250">Max. €1,250</option>
+                <option value="1500">Max. €1,500</option>
+                <option value="1750">Max. €1,750</option>
+                <option value="2000">Max. €2,000</option>
+                <option value="3000">Max. €3,000</option>
+                <option value="4000">Max. €4,000</option>
+                <option value="5000">Max. €5,000</option>
+                <option value="none">No fixed budget</option>
+            </select>
+            <div class="fyg-actions">
+                <button class="fyg-action" id="fyg-budget-back" type="button">Back</button>
                 <button class="fyg-action fyg-action-primary" id="fyg-show-matches" type="button" disabled>Show my picks</button>
             </div>
         </section>
 
         <section id="fyg-results-step" hidden>
             <h2>Your guitar ideas</h2>
-            <p>Here are the styles you picked. We’ll improve the matching after adding sound and budget questions.</p>
+            <p>Here are the guitar styles you picked, with your budget choice.</p>
+            <p class="fyg-count" id="fyg-budget-summary"></p>
             <div id="fyg-results-list"></div>
             <button class="fyg-action" id="fyg-start-again" type="button">Start again</button>
         </section>
@@ -151,10 +191,13 @@ add_action($fyg_frontend_hook, function () {
             });
             const groupStep = document.getElementById('fyg-group-step');
             const shapeStep = document.getElementById('fyg-shape-step');
+            const budgetStep = document.getElementById('fyg-budget-step');
             const resultsStep = document.getElementById('fyg-results-step');
             const shapeList = document.getElementById('fyg-shape-list');
             const resultsList = document.getElementById('fyg-results-list');
             const countText = document.getElementById('fyg-selection-count');
+            const toBudgetButton = document.getElementById('fyg-to-budget');
+            const budgetSelect = document.getElementById('fyg-budget-select');
             const showMatchesButton = document.getElementById('fyg-show-matches');
             const selectedShapes = new Set();
             let chosenGroup = 'all';
@@ -165,7 +208,10 @@ add_action($fyg_frontend_hook, function () {
             function openShapeStep(group) {
                 chosenGroup = group;
                 selectedShapes.clear();
+                budgetSelect.value = '';
+                showMatchesButton.disabled = true;
                 groupStep.hidden = true;
+                budgetStep.hidden = true;
                 resultsStep.hidden = true;
                 shapeStep.hidden = false;
                 shapeList.replaceChildren();
@@ -206,7 +252,7 @@ add_action($fyg_frontend_hook, function () {
 
             function updateSelectionCount() {
                 countText.textContent = selectedShapes.size + ' of 3 selected';
-                showMatchesButton.disabled = selectedShapes.size === 0;
+                toBudgetButton.disabled = selectedShapes.size === 0;
             }
 
             document.querySelectorAll('.fyg-group-choice').forEach(function (button) {
@@ -223,8 +269,28 @@ add_action($fyg_frontend_hook, function () {
                 groupStep.hidden = false;
             });
 
+            toBudgetButton.addEventListener('click', function () {
+                shapeStep.hidden = true;
+                budgetStep.hidden = false;
+                panel.scrollTop = 0;
+            });
+
+            budgetSelect.addEventListener('change', function () {
+                showMatchesButton.disabled = budgetSelect.value === '';
+            });
+
+            document.getElementById('fyg-budget-back').addEventListener('click', function () {
+                budgetStep.hidden = true;
+                shapeStep.hidden = false;
+                panel.scrollTop = 0;
+            });
+
             showMatchesButton.addEventListener('click', function () {
                 resultsList.replaceChildren();
+                const budgetSummary = document.getElementById('fyg-budget-summary');
+                budgetSummary.textContent = budgetSelect.value === 'none'
+                    ? 'Budget: no fixed maximum'
+                    : 'Budget: ' + budgetSelect.options[budgetSelect.selectedIndex].text;
                 const matchingModels = guitarStyles.filter(function (model) {
                     return (chosenGroup === 'all' || model.group === chosenGroup) &&
                         selectedShapes.has(model.shape);
@@ -271,7 +337,20 @@ add_action($fyg_frontend_hook, function () {
 
             document.getElementById('fyg-start-again').addEventListener('click', function () {
                 resultsStep.hidden = true;
+                budgetStep.hidden = true;
                 groupStep.hidden = false;
+                budgetSelect.value = '';
+                showMatchesButton.disabled = true;
+                panel.scrollTop = 0;
+            });
+
+            document.querySelectorAll('.fyg-shortcode-trigger').forEach(function (shortcodeButton) {
+                shortcodeButton.addEventListener('click', function () {
+                    if (panel.hidden) {
+                        bubbleButton.click();
+                    }
+                    panel.scrollTop = 0;
+                });
             });
 
             bubbleButton.addEventListener('click', function () {
